@@ -5,42 +5,41 @@
 - **BinaScan**: bilingual (Arabic RTL / French LTR) AI-powered building pathology inspection platform, Vite + React, Supabase backend
 - Users upload building photos for defect analysis (cracks, moisture, degradation); AI results require human professional validation
 - Audience: property owners, buyers, technicians, engineers, managers, companies, admins (7 roles in RBAC taxonomy)
-- Target region: Arabic/French-speaking (likely North Africa / Maghreb)
-- Primary UI language: Arabic (assistant communicates in Arabic); inspections/reports bilingual Arabic + French
+- Target region: Arabic/French-speaking (likely North Africa / Maghreb); primary UI language Arabic, reports bilingual AR+FR
 
 ## Brand personality & voice
 
-- Arabic-first UI, French secondary; never mix languages in the same label where a translation exists
-- Centralized translation system with language switcher that actually re-renders the UI
-- Honesty and transparency valued: no fake AI results, no untested features claimed as done, errors shown not hidden
+- Arabic-first UI, French secondary; centralized translation system with functioning language switcher
+- Honesty and transparency: no fake AI results, no hidden errors, explicit "not configured" messaging
 
 ## Visual design & UX direction
 
-- `StatusBadge` component (icon `<i></i>` + text label); Layout wrapper for authenticated views; AuthPage entry with loading-screen transition
+- `StatusBadge` (icon `<i></i>` + label); Layout wrapper for authenticated views; AuthPage with loading transition
 - Loading states guard auth transitions; Error Boundary prevents white-screen crashes
-- Responsive across desktop/tablet/mobile: mobile nav, adapted sidebar, adapted tables, touch-friendly buttons, no horizontal overflow
-- Accessibility: labels, contrast, keyboard nav, visible focus, alt text, understandable error messages
-- Maps via Leaflet; PDF report generation; dashboards must use real data only
+- Responsive: mobile nav, adapted sidebar/tables, touch-friendly, no horizontal overflow
+- Accessibility: labels, contrast, keyboard nav, visible focus, alt text, clear errors
+- Report view: professional BinaScan-branded page with building/defect data, print/save-PDF via print window, persistent disclaimer "preliminary report, not certified advice"
+- Maps via Leaflet; dashboards must use real data only
 
 ## Decisions, constraints & rationale
 
-- React 18 `createRoot` + Vite HMR: no synchronous state updates during mount
-- Ignore `onAuthStateChange` `INITIAL_SESSION` to prevent race with `getSession()`; `mounted` guard in place
-- DOM elements must be well-formed (`<i></i>`, not self-closing)
-- **AI**: real Gemini Vision (free tier) via server-side/edge function; API key in project secrets/`app_secrets` table, never in client code. Alternative providers: GPT-4o, Claude. Fallback: manual classification form when AI unconfigured
-- No paid services, no subscriptions, no simulated AI, no fabricated technical results
-- RLS must never be bypassed or given excessive permissions; audit log entries immutable by ordinary users; secrets never exposed; `.env.example` without secrets required
-- Development by mandatory phases 1–15 (audit → DB → auth/RBAC → UI → buildings → inspections → pathology catalog → AI → human validation → reports → experts/notifications → dashboards → tests → docs); never skip blocking errors
-- Build passing; one non-blocking duplicate translation key warning
-- Audit found: unprotected `seed-test-data` function (backdoor), missing `app_secrets` table, `ai_analysis` vs `ai_results` table mismatch, anon write grants, forgeable audit log, engineers can sign any report, users can self-assign admin role, real errors hidden everywhere
-- Existing assets to keep: 136-item pathology catalog (AR+FR) with 15 categories, 16 tables with RLS enabled, real Gemini analysis function in code (unpublished, no key), full role system, race-free auth
-- Features not yet built: image upload UI, PDF export, Leaflet maps, notifications, building sharing, before/after comparison, manual classification form, reminders, human AI validation with history, repair-proof upload (companies), real engineer stats, functional admin settings
+- React 18 `createRoot` + Vite HMR: no synchronous state updates during mount; ignore `onAuthStateChange` `INITIAL_SESSION` to avoid race with `getSession()`; `mounted` guard
+- DOM elements well-formed (`<i></i>`, not self-closing)
+- **AI**: real Gemini Vision via deployed server-side edge function reading key from `app_secrets` table (key name: `gemini_api_key`) — never in client code. When unconfigured: honest message + manual classification form writing to DB for professional review. No simulated AI, no fabricated results, no paid services/subscriptions
+- **RBAC hardening (done)**: self-promotion to admin blocked (any "admin" signup request downgrades to normal user); admin cannot disable self; last active admin protected; report signature restricted (no signing rejected/already-signed reports) — all audit-logged
+- **Storage (done)**: fully private defect-photo bucket, zero public access; image access policies mirror building-level permissions
+- Analysis edge functions deployed; `app_secrets` table exists with grants
+- RLS never bypassed; audit log immutable by ordinary users; secrets never exposed; `.env.example` without secrets required
+- Phased development (1–15) with security priority; `npm run build` is the accepted verification gate (known non-blocking pre-existing `tsc` errors in untouched files; one duplicate translation key warning)
+- Audit history: backdoor `seed-test-data` function, anon write grants, `ai_analysis` vs `ai_results` mismatch, forgeable audit log — previously found; mitigations in progress
+- Existing assets: 136-item pathology catalog (AR+FR, 15 categories), 16 tables with RLS, full role system, race-free auth
 
 ## Open questions & assumptions
 
-- **Explicitly undefined business rules — never invent; surface as configurable settings for project owner validation**: required building fields, min photo count, max file size, share duration, revocation conditions, deletion rights, cancellation of submitted inspections, editing validated reports, auto-report sharing conditions, who can close a defect, priority criteria, signature conditions, data retention, V1 mandatory features
-- No Gemini API key configured yet; analysis edge function not deployed
-- Auth/user-type taxonomy details beyond the 7 roles still incomplete
-- Detailed inspection report format and defect severity taxonomy not finalized
+- **Undefined business rules — never invent; surface as configurable settings for owner validation**: building fields, photo count limits, file size, share duration/revocation, deletion rights, cancellation/editing rules, auto-share conditions, defect closure, priority criteria, signature conditions, retention, V1 scope
+- Remaining unbuilt: image upload UI, Leaflet maps, notifications, building sharing, before/after comparison, expert unit, expanded dashboards, repair-proof upload, reminders, human AI validation with history, real engineer stats, functional admin settings
+- Business-rule-dependent phases (12+) blocked awaiting owner decisions
+- Detailed report format and severity taxonomy not finalized
+- Auth/user-type taxonomy beyond the 7 roles incomplete
 - Assumed Supabase project config healthy
 - No `.bolt/prompt` present; all context inferred from sessions

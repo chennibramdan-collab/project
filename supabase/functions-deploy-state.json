@@ -1,9 +1,9 @@
 {
-  "projectId": "72848918",
+  "projectId": "73622018",
   "functions": {
     "analyze-building": {
       "hasChanged": false,
-      "hash": "c430a0bb25c90f3f94636be6621cdf8c1871f891841211e97827383604432662"
+      "hash": "385da65f24b0349307f3ed8e41a8d1474df52f178084eca1ad359b19636cbca4"
     },
     "seed-test-data": {
       "hasChanged": false,

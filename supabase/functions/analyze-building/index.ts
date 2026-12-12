@@ -286,3 +286,4 @@ Deno.serve(async (req: Request) => {
     );
   }
 });
+// redeploy marker: reads gemini key from app_secrets table

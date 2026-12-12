@@ -27,6 +27,13 @@ interface AnalysisResponse {
   error?: string;
 }
 
+type ManualClassification = {
+  category_id: string;
+  item_id: string;
+  location: string;
+  description: string;
+};
+
 export function AIAnalysisPage() {
   const { profile, lang } = useAuth();
   const [buildings, setBuildings] = useState<Building[]>([]);
@@ -37,6 +44,11 @@ export function AIAnalysisPage() {
   const [result, setResult] = useState<AnalysisResponse['analysis'] | null>(null);
   const [history, setHistory] = useState<AIAnalysis[]>([]);
   const [error, setError] = useState('');
+  const [aiNotConfigured, setAiNotConfigured] = useState(false);
+  const [defectCats, setDefectCats] = useState<any[]>([]);
+  const [pathologyItems, setPathologyItems] = useState<any[]>([]);
+  const [manual, setManual] = useState<ManualClassification>({ category_id: '', item_id: '', location: '', description: '' });
+  const [manualSaved, setManualSaved] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const loadHistory = useCallback(async () => {
@@ -53,6 +65,12 @@ export function AIAnalysisPage() {
       if (!profile) return;
       const { data: b } = await supabase.from('buildings').select('*').order('created_at', { ascending: false });
       setBuildings((b as Building[]) || []);
+      const [{ data: dc }, { data: pi }] = await Promise.all([
+        supabase.from('defect_categories').select('*').order('name_fr'),
+        supabase.from('pathology_items').select('*').order('name_fr'),
+      ]);
+      setDefectCats(dc || []);
+      setPathologyItems(pi || []);
       loadHistory();
     })();
   }, [profile, loadHistory]);
@@ -75,6 +93,7 @@ export function AIAnalysisPage() {
     setAnalyzing(true);
     setError('');
     setResult(null);
+    setAiNotConfigured(false);
 
     const base64 = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -99,7 +118,11 @@ export function AIAnalysisPage() {
       });
       const json: AnalysisResponse = await resp.json();
       if (!resp.ok || !json.success || !json.analysis) {
-        setError(t('errorOccurred', lang));
+        if (json.error === 'ai_not_configured') {
+          setAiNotConfigured(true);
+        } else {
+          setError(t('errorOccurred', lang));
+        }
       } else {
         setResult(json.analysis);
         loadHistory();
@@ -109,6 +132,35 @@ export function AIAnalysisPage() {
     }
     setAnalyzing(false);
   }
+
+  async function saveManual(e: React.FormEvent) {
+    e.preventDefault();
+    if (!profile || !buildingId || !manual.item_id) return;
+    const item = pathologyItems.find(p => p.id === manual.item_id);
+    const cat = defectCats.find(c => c.id === manual.category_id);
+    const { error: insErr } = await supabase.from('defects').insert({
+      building_id: buildingId,
+      type: lang === 'ar' ? (item?.name_ar || '') : (item?.name_fr || ''),
+      category_id: manual.category_id || null,
+      category_name: cat ? (lang === 'ar' ? cat.name_ar : cat.name_fr) : '',
+      location: manual.location,
+      description: manual.description,
+      priority: 'medium',
+      status: 'under_review',
+      declared_by: profile.id,
+    });
+    if (insErr) {
+      setError(t('errorOccurred', lang));
+      return;
+    }
+    setManual({ category_id: '', item_id: '', location: '', description: '' });
+    setManualSaved(true);
+    setTimeout(() => setManualSaved(false), 4000);
+  }
+
+  const filteredItems = manual.category_id
+    ? pathologyItems.filter(p => p.category_id === manual.category_id)
+    : pathologyItems;
 
   const severityLabel = (s: string) =>
     s === 'critical' ? t('critical', lang) : s === 'high' ? t('high', lang) : s === 'medium' ? t('medium', lang) : t('low', lang);
@@ -191,6 +243,71 @@ export function AIAnalysisPage() {
           )}
         </Card>
       </div>
+
+      {aiNotConfigured && (
+        <Card>
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', padding: '8px' }}>
+            <AlertTriangle size={20} color="#d9822b" style={{ flexShrink: 0, marginTop: '2px' }} />
+            <div>
+              <strong style={{ fontSize: '14px', color: '#243b53' }}>
+                {lang === 'ar' ? 'التحليل الآلي غير مُهيّأ' : 'Analyse IA non configurée'}
+              </strong>
+              <p style={{ fontSize: '13px', color: '#627d98', marginTop: '6px', lineHeight: 1.6 }}>
+                {lang === 'ar'
+                  ? 'لم يتم إضافة مفتاح محرك التحليل بعد، لذلك لم يُجرَ أي تحليل آلي ولن تُعرض أي نتائج مصطنعة. يمكنك تصنيف العيب يدوياً من النموذج أدناه، وسيستعرضه مختص مؤهل لاحقاً.'
+                  : "Le moteur d'analyse IA n'est pas encore configuré : aucune analyse n'a été effectuée et aucun résultat fictif n'est affiché. Classifiez le défaut manuellement ci-dessous ; un professionnel qualifié le vérifiera."}
+              </p>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {aiNotConfigured && (
+        <Card>
+          <h3 style={{ marginBottom: '12px' }}>
+            {lang === 'ar' ? 'التصنيف اليدوي للعيب' : 'Classification manuelle du défaut'}
+          </h3>
+          <form onSubmit={saveManual} className="form-grid">
+            <div className="form-row-2">
+              <label className="form-label">
+                {t('selectBuilding', lang)} <span className="req">*</span>
+                <select className="form-select" required value={buildingId} onChange={e => setBuildingId(e.target.value)}>
+                  <option value="">—</option>
+                  {buildings.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </label>
+              <label className="form-label">
+                {t('category', lang)}
+                <select className="form-select" value={manual.category_id} onChange={e => setManual({ ...manual, category_id: e.target.value, item_id: '' })}>
+                  <option value="">—</option>
+                  {defectCats.map(c => <option key={c.id} value={c.id}>{lang === 'ar' ? c.name_ar : c.name_fr}</option>)}
+                </select>
+              </label>
+            </div>
+            <label className="form-label">
+              {t('defectType', lang)} <span className="req">*</span>
+              <select className="form-select" required value={manual.item_id} onChange={e => setManual({ ...manual, item_id: e.target.value })}>
+                <option value="">—</option>
+                {filteredItems.map(p => <option key={p.id} value={p.id}>{lang === 'ar' ? p.name_ar : p.name_fr}</option>)}
+              </select>
+            </label>
+            <label className="form-label">
+              {t('defectLocation', lang)}
+              <input className="form-input" value={manual.location} onChange={e => setManual({ ...manual, location: e.target.value })} />
+            </label>
+            <label className="form-label">
+              {t('description', lang)}
+              <textarea className="form-textarea" value={manual.description} onChange={e => setManual({ ...manual, description: e.target.value })} />
+            </label>
+            <div className="modal-actions">
+              <button type="submit" className="primary-btn" disabled={!buildingId || !manual.item_id} style={{ opacity: !buildingId || !manual.item_id ? 0.6 : 1 }}>
+                {t('save', lang)}
+              </button>
+              {manualSaved && <span style={{ color: '#4a8a63', fontSize: '13px' }}>{t('saveSuccess', lang)}</span>}
+            </div>
+          </form>
+        </Card>
+      )}
 
       <Card>
         <h3 style={{ marginBottom: '12px' }}>{t('aiHistory', lang)}</h3>
