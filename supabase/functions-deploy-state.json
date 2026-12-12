@@ -1,0 +1,13 @@
+{
+  "projectId": "72848918",
+  "functions": {
+    "analyze-building": {
+      "hasChanged": false,
+      "hash": "c430a0bb25c90f3f94636be6621cdf8c1871f891841211e97827383604432662"
+    },
+    "seed-test-data": {
+      "hasChanged": false,
+      "hash": "ccb4bbc33b25f347d7f6bf23fc00a4a63453dea98b830763ab550a16d09a3e65"
+    }
+  }
+}

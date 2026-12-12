@@ -1,0 +1,5 @@
+[functions.seed-test-data]
+verify_jwt = false
+
+[functions.analyze-building]
+verify_jwt = true

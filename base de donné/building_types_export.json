@@ -1,0 +1,38 @@
+[
+  {
+    "id": "ba0926a0-2fca-4e9e-8a4c-ba8782e751bf",
+    "name_ar": "سكني",
+    "name_fr": "Résidentiel",
+    "created_at": "2026-11-21 12:56:53.821851+00"
+  },
+  {
+    "id": "2863e90d-b176-4f5d-b092-acd30b3713e3",
+    "name_ar": "إداري",
+    "name_fr": "Administratif",
+    "created_at": "2026-11-21 12:56:53.821851+00"
+  },
+  {
+    "id": "e44d887c-2e5b-43ab-8b20-e644980ae3cf",
+    "name_ar": "تجاري",
+    "name_fr": "Commercial",
+    "created_at": "2026-11-21 12:56:53.821851+00"
+  },
+  {
+    "id": "681d5871-9d36-4e58-9eb3-be4230a8ea18",
+    "name_ar": "تعليمي",
+    "name_fr": "Éducatif",
+    "created_at": "2026-11-21 12:56:53.821851+00"
+  },
+  {
+    "id": "a12692e8-9fc8-45fb-b96a-589996a97710",
+    "name_ar": "صناعي",
+    "name_fr": "Industriel",
+    "created_at": "2026-11-21 12:56:53.821851+00"
+  },
+  {
+    "id": "8cbd46cb-06bb-4b5c-b0ad-9f2521c8382c",
+    "name_ar": "صحي",
+    "name_fr": "Santé",
+    "created_at": "2026-11-21 12:56:53.821851+00"
+  }
+]
