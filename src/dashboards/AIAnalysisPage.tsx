@@ -4,7 +4,7 @@ import { t } from '../lib/i18n';
 import { supabase } from '../lib/supabase';
 import type { Building, AIAnalysis } from '../lib/supabase';
 import { PageHeader, Card, StatusBadge } from '../components/Layout';
-import { ScanLine, Upload, Sparkles, Image as ImageIcon, AlertTriangle } from 'lucide-react';
+import { ScanLine, Upload, Sparkles, Image as ImageIcon, AlertTriangle, Camera } from 'lucide-react';
 
 interface DetectedDefect {
   type: string;
@@ -45,6 +45,7 @@ export function AIAnalysisPage() {
   const [history, setHistory] = useState<AIAnalysis[]>([]);
   const [error, setError] = useState('');
   const [aiNotConfigured, setAiNotConfigured] = useState(false);
+  const [cameraType, setCameraType] = useState('');
   const [defectCats, setDefectCats] = useState<any[]>([]);
   const [pathologyItems, setPathologyItems] = useState<any[]>([]);
   const [manual, setManual] = useState<ManualClassification>({ category_id: '', item_id: '', location: '', description: '' });
@@ -94,6 +95,11 @@ export function AIAnalysisPage() {
     setError('');
     setResult(null);
     setAiNotConfigured(false);
+    if (!cameraType) {
+      setError(lang === 'ar' ? 'اختر نوع جهاز التصوير أولاً' : "Sélectionnez d'abord le type d'appareil");
+      setAnalyzing(false);
+      return;
+    }
 
     const base64 = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -200,6 +206,17 @@ export function AIAnalysisPage() {
               )}
             </div>
             <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={pickPhoto} />
+            <label className="form-label">
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><Camera size={14} /> {lang === 'ar' ? 'جهاز التصوير المستعمل' : 'Appareil de capture'}</span> <span className="req">*</span>
+              <select className="form-select" required value={cameraType} onChange={e => setCameraType(e.target.value)}>
+                <option value="">—</option>
+                <option value="smartphone">Smartphone</option>
+                <option value="dslr">DSLR</option>
+                <option value="mirrorless">Mirrorless</option>
+                <option value="thermal">{lang === 'ar' ? 'كاميرا حرارية' : 'Caméra thermique'}</option>
+                <option value="inspection">{lang === 'ar' ? 'كاميرا فحص احترافية' : "Caméra d'inspection professionnelle"}</option>
+              </select>
+            </label>
             {error && <div style={{ color: '#cf5c5c', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}><AlertTriangle size={15} /> {error}</div>}
             <button className="primary-btn" disabled={!photo || analyzing} onClick={analyze} style={{ opacity: !photo || analyzing ? 0.6 : 1 }}>
               <Sparkles size={16} /> {analyzing ? t('analyzing', lang) : t('analyzePhoto', lang)}

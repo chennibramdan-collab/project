@@ -1,19 +1,23 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../lib/auth';
 import { t } from '../lib/i18n';
 import { supabase } from '../lib/supabase';
 import type { Building, Defect, Report } from '../lib/supabase';
 import { PageHeader, Card, StatusBadge, Modal } from '../components/Layout';
-import { FileText, Building2, AlertTriangle, Plus, CheckCircle2, FilePlus2, Printer, ShieldAlert } from 'lucide-react';
+import { FileText, Building2, AlertTriangle, Plus, CheckCircle2, FilePlus2, Printer, ShieldAlert, Send, PenLine, QrCode, Share2 } from 'lucide-react';
+import QRCode from 'qrcode';
+import { sendForReview, reviewReport, sendToService, createNewVersion } from '../lib/workflow';
 
 const REPORT_LIMIT_NOTE_AR = 'تنبيه: هذا تقرير أولي آلي ولا يُعد استشارة معتمدة. لا يُغني عن معاينة ميدانية من مهندس مؤهل قبل أي قرار يتعلق بسلامة المبنى.';
 const REPORT_LIMIT_NOTE_FR = "Avertissement : ce rapport préliminaire automatisé ne constitue pas une expertise certifiée. Il ne remplace pas une inspection sur site par un ingénieur qualifié avant toute décision relative à la sécurité du bâtiment.";
 
-function ReportPrintView({ report, defect, building, lang, onBack }: {
+function ReportPrintView({ report, defect, building, lang, qrDataUrl, verifyUrl, onBack }: {
   report: Report;
   defect: Defect | null;
   building: Building | null;
   lang: 'ar' | 'fr';
+  qrDataUrl: string;
+  verifyUrl: string | null;
   onBack: () => void;
 }) {
   const ar = lang === 'ar';
@@ -81,9 +85,22 @@ function ReportPrintView({ report, defect, building, lang, onBack }: {
           </section>
 
           {report.status === 'signed' && (
-            <p style={{ fontSize: '12px', color: '#2e7d4f' }}>
-              {ar ? 'مُوقّع إلكترونياً على المنصة.' : 'Signé électroniquement sur la plateforme.'}
-            </p>
+            <section style={{ marginTop: '18px', padding: '12px', border: '2px solid #2e7d4f', borderRadius: '8px' }}>
+              <h4 style={{ fontSize: '13px', color: '#2e7d4f', margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <ShieldCheck size={15} /> {ar ? 'المصادقة الهندسية' : 'Authentification de l\'ingénieur'}
+              </h4>
+              <div style={{ display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' }}>
+                {report.signature_data && (
+                  <img src={report.signature_data} alt="signature" style={{ maxHeight: '60px', maxWidth: '180px', border: '1px solid #d9e2ec', borderRadius: '4px', background: '#fff' }} />
+                )}
+                {qrDataUrl && <img src={qrDataUrl} alt="QR" style={{ width: '90px', height: '90px' }} />}
+                <div style={{ fontSize: '12px', color: '#243b53', lineHeight: 1.7 }}>
+                  {ar ? 'تمت المصادقة على هذا التقرير من طرف المهندس المسؤول.' : "Rapport authentifié par l'ingénieur responsable."}
+                  {report.signed_at && <div><strong>{ar ? 'تاريخ المصادقة' : 'Date'}:</strong> {new Date(report.signed_at).toLocaleString(ar ? 'ar' : 'fr')}</div>}
+                  {verifyUrl && <div style={{ wordBreak: 'break-all', color: '#486581' }}>{verifyUrl}</div>}
+                </div>
+              </div>
+            </section>
           )}
 
           <footer style={{ marginTop: '18px', padding: '10px 12px', background: '#fdf6ec', border: '1px solid #e8d9b5', borderRadius: '8px', display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
@@ -104,6 +121,51 @@ const printCell: React.CSSProperties = {
   color: '#243b53',
 };
 
+const smallBtn: React.CSSProperties = { fontSize: '12px', padding: '4px 10px' };
+
+function SignaturePad({ onChange }: { onChange: (dataUrl: string) => void }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const drawing = useRef(false);
+
+  function pos(e: React.PointerEvent<HTMLCanvasElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  return (
+    <div>
+      <canvas
+        ref={canvasRef}
+        width={480}
+        height={140}
+        style={{ border: '2px dashed #9fb3c8', borderRadius: '8px', touchAction: 'none', background: '#fff', width: '100%' }}
+        onPointerDown={e => {
+          drawing.current = true;
+          const ctx = e.currentTarget.getContext('2d');
+          const p = pos(e);
+          ctx?.beginPath();
+          ctx?.moveTo(p.x, p.y);
+        }}
+        onPointerMove={e => {
+          if (!drawing.current) return;
+          const ctx = e.currentTarget.getContext('2d');
+          const p = pos(e);
+          ctx?.lineTo(p.x, p.y);
+          ctx?.stroke();
+        }}
+        onPointerUp={() => {
+          drawing.current = false;
+          if (canvasRef.current) onChange(canvasRef.current.toDataURL('image/png'));
+        }}
+      />
+      <button type="button" className="secondary-btn" style={{ marginTop: '6px', fontSize: '12px' }} onClick={() => {
+        const c = canvasRef.current;
+        if (c) { c.getContext('2d')?.clearRect(0, 0, c.width, c.height); onChange(''); }
+      }}>{t('cancel', 'ar')} / Effacer</button>
+    </div>
+  );
+}
+
 export function ReportsPage() {
   const { profile, lang } = useAuth();
   const [buildings, setBuildings] = useState<Building[]>([]);
@@ -116,6 +178,12 @@ export function ReportsPage() {
   const [toast, setToast] = useState('');
   const [toastError, setToastError] = useState(false);
   const [viewReportId, setViewReportId] = useState<string | null>(null);
+  const [signReportId, setSignReportId] = useState<string | null>(null);
+  const [signNotes, setSignNotes] = useState('');
+  const [signDataUrl, setSignDataUrl] = useState('');
+  const [sendReportId, setSendReportId] = useState<string | null>(null);
+  const [sendForm, setSendForm] = useState({ recipient_name: '', recipient_type: '', notes: '' });
+  const [qrDataUrl, setQrDataUrl] = useState('');
 
   const load = useCallback(async () => {
     if (!profile) return;
@@ -162,7 +230,9 @@ export function ReportsPage() {
         defect={vDefect}
         building={vBuilding}
         lang={lang}
-        onBack={() => setViewReportId(null)}
+        qrDataUrl={qrDataUrl}
+        verifyUrl={viewReport.verification_token ? `${window.location.origin}/verify/${viewReport.verification_token}` : null}
+        onBack={() => { setViewReportId(null); setQrDataUrl(''); }}
       />
     );
   }
@@ -315,6 +385,7 @@ export function ReportsPage() {
                 <th>{t('name', lang)}</th>
                 <th>{t('reportStatus', lang)}</th>
                 <th>{t('date', lang)}</th>
+                <th>{t('actions', lang)}</th>
               </tr>
             </thead>
             <tbody>
@@ -331,6 +402,45 @@ export function ReportsPage() {
                   </td>
                   <td><StatusBadge status={r.status} /></td>
                   <td>{new Date(r.created_at).toLocaleDateString(lang === 'ar' ? 'ar' : 'fr')}</td>
+                  <td>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      {r.status === 'draft' && profile?.role === 'technicien' && (
+                        <button className="secondary-btn" style={smallBtn} onClick={async () => {
+                          const { error: e } = await sendForReview(r.id);
+                          notify(e || (lang === 'ar' ? 'أُرسل للمهندس للمراجعة' : "Envoyé à l'ingénieur"), !!e);
+                          load();
+                        }}><Send size={13} /> {lang === 'ar' ? 'إرسال للمهندس' : 'Envoyer'}</button>
+                      )}
+                      {r.status === 'modification_requested' && profile?.role === 'technicien' && (
+                        <button className="secondary-btn" style={smallBtn} onClick={async () => {
+                          const { error: e } = await createNewVersion(r);
+                          notify(e || (lang === 'ar' ? 'أُنشئ إصدار جديد' : 'Nouvelle version créée'), !!e);
+                          load();
+                        }}><FilePlus2 size={13} /> {lang === 'ar' ? 'إصدار جديد' : 'Nouvelle version'}</button>
+                      )}
+                      {r.status === 'pending_review' && (profile?.role === 'ingenieur' || profile?.role === 'admin') && (
+                        <button className="primary-btn" style={smallBtn} onClick={() => { setSignReportId(r.id); setSignNotes(''); setSignDataUrl(''); }}>
+                          <PenLine size={13} /> {lang === 'ar' ? 'مراجعة / موافقة' : 'Réviser / Approuver'}
+                        </button>
+                      )}
+                      {r.status === 'signed' && (
+                        <>
+                          <button className="secondary-btn" style={smallBtn} onClick={async () => {
+                            if (r.verification_token) {
+                              const url = `${window.location.origin}/verify/${r.verification_token}`;
+                              setQrDataUrl(await QRCode.toDataURL(url, { width: 160 }));
+                            }
+                            setViewReportId(r.id);
+                          }}><QrCode size={13} /> QR / PDF</button>
+                          {profile?.role === 'technicien' && (
+                            <button className="secondary-btn" style={smallBtn} onClick={() => { setSendReportId(r.id); setSendForm({ recipient_name: '', recipient_type: '', notes: '' }); }}>
+                              <Share2 size={13} /> {lang === 'ar' ? 'إرسال للمصالح' : 'Envoyer aux services'}
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -359,6 +469,68 @@ export function ReportsPage() {
               <Plus size={16} /> {creating ? t('loading', lang) : (lang === 'ar' ? 'إنشاء التقرير' : 'Créer le rapport')}
             </button>
           </div>
+        </Modal>
+      )}
+
+      {signReportId && (
+        <Modal title={lang === 'ar' ? 'مراجعة التقرير والموافقة' : 'Révision et approbation'} onClose={() => setSignReportId(null)}>
+          <div className="form-grid">
+            <label className="form-label">{lang === 'ar' ? 'ارسم توقيعك هنا' : 'Dessinez votre signature'}
+              <SignaturePad onChange={setSignDataUrl} />
+            </label>
+            <label className="form-label">{lang === 'ar' ? 'ملاحظات (اختياري)' : 'Notes (optionnel)'}
+              <textarea className="form-textarea" value={signNotes} onChange={e => setSignNotes(e.target.value)} />
+            </label>
+            <div className="modal-actions" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button className="primary-btn" disabled={!signDataUrl} style={{ opacity: signDataUrl ? 1 : 0.6 }} onClick={async () => {
+                const { error: e } = await reviewReport(signReportId, 'approve_sign', signDataUrl, signNotes);
+                notify(e || (lang === 'ar' ? 'وُقّع وصادق عليه — QR جاهز' : 'Signé et approuvé'), !!e);
+                if (!e) setSignReportId(null);
+                load();
+              }}><CheckCircle2 size={15} /> {lang === 'ar' ? 'موافقة وتوقيع' : 'Approuver & signer'}</button>
+              <button className="secondary-btn" onClick={async () => {
+                const { error: e } = await reviewReport(signReportId, 'request_changes', null, signNotes);
+                notify(e || (lang === 'ar' ? 'أُرسلت ملاحظات التعديل' : 'Modifications demandées'), !!e);
+                if (!e) setSignReportId(null);
+                load();
+              }}>{lang === 'ar' ? 'طلب تعديل' : 'Demander des modifications'}</button>
+              <button className="secondary-btn" style={{ background: '#c0392b' }} onClick={async () => {
+                const { error: e } = await reviewReport(signReportId, 'reject', null, signNotes);
+                notify(e || (lang === 'ar' ? 'رُفض التقرير' : 'Rapport rejeté'), !!e);
+                if (!e) setSignReportId(null);
+                load();
+              }}>{lang === 'ar' ? 'رفض' : 'Rejeter'}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {sendReportId && (
+        <Modal title={lang === 'ar' ? 'إرسال إلى المصلحة المعنية' : 'Envoyer aux services concernés'} onClose={() => setSendReportId(null)}>
+          <form className="form-grid" onSubmit={async e => {
+            e.preventDefault();
+            const { error: e2 } = await sendToService(sendReportId, sendForm.recipient_name, sendForm.recipient_type, sendForm.notes);
+            notify(e2 || (lang === 'ar' ? 'أُرسل التقرير بنجاح' : 'Rapport envoyé'), !!e2);
+            if (!e2) setSendReportId(null);
+            load();
+          }}>
+            <label className="form-label">{lang === 'ar' ? 'اسم الجهة المستقبلة' : 'Nom du destinataire'} <span className="req">*</span>
+              <input className="form-input" required value={sendForm.recipient_name} onChange={e => setSendForm({ ...sendForm, recipient_name: e.target.value })} />
+            </label>
+            <label className="form-label">{lang === 'ar' ? 'نوع المصلحة' : "Type d'organisme"}
+              <select className="form-select" value={sendForm.recipient_type} onChange={e => setSendForm({ ...sendForm, recipient_type: e.target.value })}>
+                <option value="">—</option>
+                <option value="commune">Commune</option>
+                <option value="entreprise">Entreprise</option>
+                <option value="administration">Administration</option>
+                <option value="other">{lang === 'ar' ? 'أخرى' : 'Autre'}</option>
+              </select>
+            </label>
+            <label className="form-label">{lang === 'ar' ? 'ملاحظات إضافية' : 'Notes supplémentaires'}
+              <textarea className="form-textarea" value={sendForm.notes} onChange={e => setSendForm({ ...sendForm, notes: e.target.value })} />
+            </label>
+            <div className="modal-actions"><button type="submit" className="primary-btn"><Send size={15} /> {lang === 'ar' ? 'تأكيد الإرسال' : 'Confirmer l\'envoi'}</button></div>
+          </form>
         </Modal>
       )}
 

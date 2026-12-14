@@ -76,10 +76,17 @@ export interface Report {
   summary: string;
   professional_opinion: string;
   recommendation: string;
-  status: 'draft' | 'pending_review' | 'validated' | 'signed' | 'rejected';
+  status: 'draft' | 'pending_review' | 'modification_requested' | 'validated' | 'signed' | 'rejected';
   created_by: string | null;
   signed_by: string | null;
   signed_at: string | null;
+  version: number;
+  parent_report_id: string | null;
+  review_notes: string;
+  camera_info: string;
+  signature_data: string | null;
+  verification_token: string | null;
+  sent_for_review_at: string | null;
   created_at: string;
 }
 

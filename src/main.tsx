@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AuthProvider, useAuth } from './lib/auth';
 import { AuthPage } from './components/AuthPage';
+import { VerifyPage } from './components/VerifyPage';
 import { AppLayout } from './components/Layout';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ParticulierDashboard } from './dashboards/ParticulierDashboard';
@@ -17,6 +18,11 @@ function AppContent() {
   const { session, profile, loading } = useAuth();
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [page, setPage] = useState('dashboard');
+
+  const verifyPath = window.location.pathname.match(/^\/verify\/([a-f0-9]{16,})$/i);
+  if (verifyPath) {
+    return <ErrorBoundary><VerifyPage token={verifyPath[1]} /></ErrorBoundary>;
+  }
 
   if (loading) {
     return <div className="loading-screen"><span className="spinner" /></div>;
